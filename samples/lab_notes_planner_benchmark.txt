@@ -1,0 +1,5 @@
+Lab notes: planner benchmark rerun (synthetic sample note for HyperCard Reborn)
+
+Our own rerun of the grid planning experiments did not match the published ranking. In our tests the RRT* algorithm was faster than the A* algorithm, with a planning time of 8 ms for RRT* on the Grid Benchmark. The A* algorithm needed 15 ms on the same Grid Benchmark. We think the difference comes from the heuristic weight and from the grid resolution, but we have not verified this.
+
+The Dijkstra algorithm was not slower than A* in the sparse grids. This needs another run before we trust it.

@@ -1,0 +1,16 @@
+{
+  "name": "Run backend tests after backend edits",
+  "version": "1",
+  "description": "When backend Python or tests change, run the backend test suite and report failures.",
+  "when": {
+    "type": "fileEdited",
+    "patterns": [
+      "backend/app/**/*.py",
+      "backend/tests/**/*.py"
+    ]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Run `cd backend; .venv\\Scripts\\python -m pytest -q` and report any failure with the cause. Do not claim success unless the run completed."
+  }
+}

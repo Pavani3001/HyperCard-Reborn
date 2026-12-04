@@ -1,0 +1,50 @@
+# Build context for the API image is the repo root (see docker-compose.yml: api.build.context = .).
+# Only backend/ and samples/ are copied by backend/Dockerfile; everything else is excluded.
+
+# VCS / editor / tooling
+.git
+.gitignore
+.kiro
+.vscode
+.idea
+
+# Other services and docs
+frontend
+docs
+docker-compose*.yml
+**/Dockerfile*
+**/.dockerignore
+
+# Secrets and local config (never bake into an image)
+**/.env
+**/.env.*
+
+# Local data: databases and uploads stay out of the image
+backend/data
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+
+# Python artefacts
+backend/.venv
+**/.venv
+**/venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+backend/tests
+backend/requirements-dev.txt
+
+# Node artefacts (in case they appear elsewhere)
+**/node_modules
+**/.next
+
+# Logs and OS junk
+**/*.log
+**/.DS_Store
+**/Thumbs.db

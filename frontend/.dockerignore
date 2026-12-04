@@ -1,0 +1,27 @@
+# Build context for the web image is frontend/.
+node_modules
+.next
+out
+coverage
+tsconfig.tsbuildinfo
+next-env.d.ts
+
+# Secrets and local config (NEXT_PUBLIC_API_URL is passed as a build arg instead)
+.env
+.env.*
+!.env.example
+
+# Tests and tooling not needed in the production build
+e2e
+playwright.config.ts
+playwright-report
+test-results
+
+# Misc
+Dockerfile
+.dockerignore
+.git
+.vscode
+*.log
+.DS_Store
+Thumbs.db
