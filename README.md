@@ -74,11 +74,13 @@ python scripts/e2e_demo.py                                 # 10-step demo over H
 - Scanned PDFs are rejected with a clear message (no OCR).
 - No authentication: one local workspace profile.
 - Retrieval is lexical (BM25). Embeddings / pgvector are not implemented.
-- PostgreSQL and the Docker files were not tested.
+- PostgreSQL 16 was tested in an isolated container (migrations, API flow, full test suite). The Docker files and Vercel deployment were not tested.
 - Action timeouts stop waiting for a slow action but cannot kill its thread. The shipped actions are bounded, pure computations.
 
 ## Deployment
 
 `docker compose up --build` builds `backend/Dockerfile` and `frontend/Dockerfile` (untested here). Set `NEXT_PUBLIC_API_URL` at frontend build time to the public API URL and `CORS_ORIGINS` on the API to the public web origin. Mount a volume at `/data` for the database and uploads. Put the API behind HTTPS and add authentication before exposing it to untrusted users.
+
+Vercel Services (Next.js + FastAPI, PostgreSQL, private Blob) is prepared but not deployed or tested on Vercel. Setup, every environment variable and the limits are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/API.md](docs/API.md), [docs/DEMO.md](docs/DEMO.md), `.kiro/` for steering and specs.

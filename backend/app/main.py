@@ -2,14 +2,15 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from alembic import command
-from alembic.config import Config
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 
-from .config import BACKEND_DIR, settings
+from . import migrate
+from .config import settings
 from .db import SessionLocal
 from .routers import actions, assistant, documents, system, workspace
 from .services import actions as action_svc
@@ -19,21 +20,42 @@ log = logging.getLogger("hypercard")
 
 
 def run_migrations() -> None:
-    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
-    cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
-    command.upgrade(cfg, "head")
+    migrate.upgrade()
+
+
+def init_reference_data() -> None:
+    """Creates the default profile and syncs action definitions.
+
+    Concurrent cold starts on PostgreSQL can both find the rows missing and both insert them; the loser gets an
+    IntegrityError. That is harmless (the other instance wrote the same rows), so roll back and run once more.
+    """
+    for attempt in (1, 2):
+        try:
+            with SessionLocal() as db:
+                workspace.ensure_profile(db)
+                db.commit()
+                action_svc.sync_definitions(db)
+            return
+        except IntegrityError:
+            if attempt == 2:
+                raise
+            log.info("Another instance initialised the reference data first; retrying once")
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    run_migrations()
-    with SessionLocal() as db:
-        workspace.ensure_profile(db)
-        db.commit()
-        action_svc.sync_definitions(db)
-    log.info("HyperCard Reborn API ready (db=%s)", settings.effective_database_url.split("///")[0])
+    problems = settings.runtime_problems()
+    if problems:  # e.g. SQLite on Vercel's temporary disk would silently lose data
+        raise RuntimeError(" ".join(problems))
+    if settings.run_migrations_on_startup:
+        run_migrations()
+    else:
+        problem = migrate.schema_problem()
+        if problem:
+            raise RuntimeError(problem)
+    init_reference_data()
+    log.info("HyperCard Reborn API ready (db=%s)", make_url(settings.effective_database_url).get_backend_name())
     yield
-
 
 app = FastAPI(title="HyperCard Reborn API", version="1.0.0",
               description="From forgotten cards to living intelligence. Knowledge-to-Execution backend.", lifespan=lifespan)

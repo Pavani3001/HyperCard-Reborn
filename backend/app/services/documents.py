@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from ..config import settings
 from ..db import SessionLocal
-from . import cardgen, relations
+from . import cardgen, relations, storage
 from .cards import add_source, create_card, log_activity
 from .extraction import Chunk, ExtractionError, chunk_pages, extract_pages, file_type_for, sniff_ok
 from .nlp import norm_title
@@ -41,8 +41,7 @@ def save_upload(db: Session, *, filename: str, data: bytes, stack_id: int | None
                           f"{'PDF' if ftype == 'pdf' else 'text'} file).", 415)
     digest = hashlib.sha256(data).hexdigest()
     stored = f"{uuid.uuid4().hex}.{ftype}"
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
-    (settings.upload_dir / stored).write_bytes(data)
+    storage.save(stored, data, "application/pdf" if ftype == "pdf" else "text/plain")
     doc = m.Document(stack_id=stack_id, filename=clean_name[:255], stored_name=stored, file_type=ftype,
                      size_bytes=len(data), sha256=digest, status="uploaded")
     db.add(doc)
@@ -52,9 +51,13 @@ def save_upload(db: Session, *, filename: str, data: bytes, stack_id: int | None
 
 
 def delete_document_file(doc: m.Document):
-    p = settings.upload_dir / doc.stored_name
-    if p.is_file() and p.resolve().parent == settings.upload_dir.resolve():
-        p.unlink(missing_ok=True)
+    """Removes the stored original. A storage failure is logged, not raised: the document row is still deleted."""
+    try:
+        storage.delete(doc.stored_name)
+    except ValueError:
+        pass  # not a name this app generated, so no file of ours exists
+    except Exception:
+        log.exception("Could not delete stored file for document %s", doc.id)
 
 
 def process_document(doc_id: int) -> None:
@@ -71,6 +74,10 @@ def process_document(doc_id: int) -> None:
         except ExtractionError as exc:
             db.rollback()
             _fail(db, doc_id, str(exc))
+        except storage.StorageError:
+            # Already logged by storage (exception type only). Do not log.exception: it would print the chained SDK error.
+            db.rollback()
+            _fail(db, doc_id, "The file storage service is unavailable. Try again later.")
         except Exception as exc:  # unexpected: record a safe message, keep the traceback in logs
             db.rollback()
             log.exception("Processing failed for document %s", doc_id)
@@ -87,8 +94,11 @@ def _fail(db: Session, doc_id: int, message: str):
 
 
 def _run(db: Session, doc: m.Document):
-    path = settings.upload_dir / doc.stored_name
-    pages = extract_pages(path, doc.file_type)
+    try:
+        with storage.materialize(doc.stored_name) as path:
+            pages = extract_pages(path, doc.file_type)
+    except storage.StoredFileMissing as exc:
+        raise ExtractionError("The stored file is missing, so the document cannot be processed.") from exc
     chunk_data = chunk_pages(pages)
     if not chunk_data:
         raise ExtractionError("No text could be extracted from the document.")

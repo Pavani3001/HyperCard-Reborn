@@ -1,7 +1,8 @@
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -10,11 +11,12 @@ from .. import schemas as s
 from ..config import BACKEND_DIR, settings
 from ..db import get_db
 from ..services import documents as doc_svc
+from ..services import storage
 from ..services.cards import log_activity
 from .common import count, get_or_404
 
 router = APIRouter()
-SAMPLES_DIR = BACKEND_DIR.parent / "samples"
+SAMPLES_DIR = next((d for d in (BACKEND_DIR / "samples", BACKEND_DIR.parent / "samples") if d.is_dir()), BACKEND_DIR.parent / "samples")  # backend/samples when the service root is backend/ (Vercel)
 
 
 def _default_stack(db: Session) -> m.Stack:
@@ -29,6 +31,14 @@ def _default_stack(db: Session) -> m.Stack:
     return st
 
 
+def _process(background: BackgroundTasks, doc_id: int) -> None:
+    """PROCESS_INLINE=true: process now, so the work finishes before the response (serverless hosts may freeze the
+    function once it responds). Otherwise queue it as a background task that runs after the 202 response."""
+    if settings.process_inline:
+        doc_svc.process_document(doc_id)  # never raises: it records `failed` + a safe message itself
+    else:
+        background.add_task(doc_svc.process_document, doc_id)
+
 @router.post("/documents", response_model=s.DocOut, status_code=202, tags=["documents"])
 async def upload_document(background: BackgroundTasks, file: UploadFile = File(...), stack_id: int | None = Form(None),
                           db: Session = Depends(get_db)):
@@ -39,8 +49,12 @@ async def upload_document(background: BackgroundTasks, file: UploadFile = File(.
         doc = doc_svc.save_upload(db, filename=file.filename or "", data=data, stack_id=stack.id)
     except doc_svc.UploadError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
+    except storage.StorageError as exc:
+        raise HTTPException(502, "The file storage service is unavailable. Try again later.") from exc
     db.commit()
-    background.add_task(doc_svc.process_document, doc.id)
+    await run_in_threadpool(_process, background, doc.id)  # inline: finishes before the response
+    if settings.process_inline:
+        db.refresh(doc)  # processing ran in another session; return its result
     return doc
 
 
@@ -85,11 +99,19 @@ def document_cards(doc_id: int, db: Session = Depends(get_db)):
 @router.get("/documents/{doc_id}/file", tags=["documents"])
 def document_file(doc_id: int, db: Session = Depends(get_db)):
     doc = get_or_404(db, m.Document, doc_id, "Document")
-    path = settings.upload_dir / doc.stored_name
-    if not path.is_file():
-        raise HTTPException(404, "The stored file is missing")
     media = "application/pdf" if doc.file_type == "pdf" else "text/plain; charset=utf-8"
-    return FileResponse(path, media_type=media, headers={"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff"})
+    headers = {"Content-Disposition": "inline", "X-Content-Type-Options": "nosniff"}
+    try:
+        if settings.storage_backend == "local":  # streamed from disk, as before
+            path = storage.local_path(doc.stored_name)
+            if not path.is_file():
+                raise storage.StoredFileMissing(doc.stored_name)
+            return FileResponse(path, media_type=media, headers=headers)
+        return Response(storage.read(doc.stored_name), media_type=media, headers=headers)
+    except (storage.StoredFileMissing, ValueError) as exc:
+        raise HTTPException(404, "The stored file is missing") from exc
+    except storage.StorageError as exc:
+        raise HTTPException(502, "The file storage service is unavailable. Try again later.") from exc
 
 
 @router.post("/documents/{doc_id}/reprocess", response_model=s.DocOut, status_code=202, tags=["documents"])
@@ -99,7 +121,9 @@ def reprocess(doc_id: int, background: BackgroundTasks, db: Session = Depends(ge
         raise HTTPException(409, "Only failed or unprocessed documents can be reprocessed (it would duplicate cards).")
     doc.status = "uploaded"
     db.commit()
-    background.add_task(doc_svc.process_document, doc.id)
+    _process(background, doc.id)  # sync endpoint: FastAPI already runs it in a worker thread
+    if settings.process_inline:
+        db.refresh(doc)  # processing ran in another session; return its result
     return doc
 
 

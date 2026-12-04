@@ -17,7 +17,8 @@ _SCHEMA_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
 def _make_engine():
     settings.data_dir.mkdir(parents=True, exist_ok=True)
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
+    if settings.storage_backend == "local":
+        settings.upload_dir.mkdir(parents=True, exist_ok=True)
     url = settings.effective_database_url
     parsed = make_url(url)
     kwargs: dict = {}
