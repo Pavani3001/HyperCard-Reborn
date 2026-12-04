@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import inspect
 
 from app import models  # noqa: F401
 from app.db import Base
@@ -56,9 +56,9 @@ def test_sample_load_is_idempotent(client, loaded):
 
 
 def test_every_model_table_exists_in_migrated_database(client):
-    from app.config import settings
+    from app.db import engine
 
-    insp = inspect(create_engine(settings.effective_database_url))
+    insp = inspect(engine)  # the app's own engine: honours DB_SCHEMA on PostgreSQL
     assert set(Base.metadata.tables) <= set(insp.get_table_names())
     assert "alembic_version" in insp.get_table_names()
 

@@ -1,0 +1,16 @@
+# Local state and tooling that must never be uploaded to a deployment
+.git
+.kiro
+backend/.venv
+backend/data
+backend/.env
+**/__pycache__
+**/.pytest_cache
+**/*.db
+**/*.db-wal
+**/*.db-shm
+frontend/node_modules
+frontend/.next
+frontend/test-results
+frontend/playwright-report
+frontend/.env.local

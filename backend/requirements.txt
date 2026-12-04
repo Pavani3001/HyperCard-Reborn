@@ -9,3 +9,4 @@ python-multipart==0.0.34
 httpx==0.29.0
 psycopg==3.3.9
 psycopg-binary==3.3.9
+vercel-blob==0.6.2

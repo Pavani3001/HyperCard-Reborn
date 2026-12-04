@@ -1,3 +1,5 @@
+// Empty string = same origin (`/api/...`). next.config.ts sets it that way for Vercel builds; local dev and Docker
+// keep http://localhost:8000 unless NEXT_PUBLIC_API_URL says otherwise.
 export const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 export class ApiError extends Error {
@@ -19,7 +21,7 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
   try {
     res = await fetch(`${API_BASE}/api${path}`, { ...init, headers, body });
   } catch {
-    throw new ApiError(`Cannot reach the API at ${API_BASE}. Is the backend running?`, 0);
+    throw new ApiError(`Cannot reach the API at ${API_BASE || "this site"}/api. Is the backend running?`, 0);
   }
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
